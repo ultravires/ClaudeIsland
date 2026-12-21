@@ -79,12 +79,34 @@ ClaudeIsland/
 │   ├── Sources/ClaudeIsland/         AppKit 面板、SwiftUI 视图、离屏快照
 │   └── Tests/IslandCoreTests/        XCTest（42 项）
 ├── scripts/build-app.sh              构建 .app 并安装到 ~/Applications
+├── scripts/build-dmg.sh              构建 .app 并打包为 DMG（含 SHA256）
+├── scripts/release.sh                构建 DMG 并发布到 GitHub Release
 ├── scripts/install.sh                构建 + 注册市场 + 安装插件
 ├── assets/                           App 图标
 └── docs/snapshots/                   各状态预览图
 ```
 
 ## 安装
+
+### 下载 DMG（GitHub Releases）
+
+前往 [Releases](https://github.com/ultravires/ClaudeIsland/releases) 下载最新版 `ClaudeIsland-<版本>.dmg`，打开后把 `ClaudeIsland.app` 拖入 Applications 文件夹。
+
+App 使用 ad-hoc 签名，首次启动若被 Gatekeeper 拦截，可右键选择「打开」，或执行：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/ClaudeIsland.app
+```
+
+可用同目录下的 `.sha256` 文件校验下载：
+
+```bash
+shasum -a 256 -c ClaudeIsland-<版本>.dmg.sha256
+```
+
+> DMG 仅包含 App；Claude Code 插件（`island-status`）仍需按下方「从源码安装」注册。
+
+### 从源码安装（App + 插件）
 
 前置：macOS 14+、Xcode 命令行工具（Swift 5.9+）、Node.js、Claude Code 2.x。
 
@@ -189,6 +211,18 @@ claude plugin validate .
 CLAUDE_ISLAND_DIR=/tmp/island-e2e CLAUDE_ISLAND_DEBUG=1 \
   claude -p "请只回复 OK" --plugin-dir "$PWD/plugin" --max-turns 2
 ```
+
+## 打包与发布
+
+```bash
+# 仅打包：生成 dist/ClaudeIsland-<版本>.dmg 与同名 .sha256
+VERSION=0.1.0 bash scripts/build-dmg.sh
+
+# 一键发布到 GitHub Release（工作区需干净，需已登录 gh）
+bash scripts/release.sh 0.1.0
+```
+
+`release.sh` 会构建并校验 DMG，打 `v<版本>` tag，推送当前分支与 tag，然后创建 GitHub Release 并上传 DMG 与校验和；若存在 `docs/releases/v<版本>.md` 则作为发布说明，否则由 GitHub 自动生成。
 
 ## 已知限制
 

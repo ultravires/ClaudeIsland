@@ -4,7 +4,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="ClaudeIsland"
-VERSION="0.1.0"
+VERSION="${VERSION:-0.1.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
+SKIP_INSTALL="${SKIP_INSTALL:-0}"
 DIST="$ROOT/dist/$APP_NAME.app"
 BUILD_BIN="$ROOT/app/.build/release/$APP_NAME"
 INSTALL_DIR="$HOME/Applications"
@@ -21,7 +23,7 @@ if [ -f "$ROOT/assets/AppIcon.icns" ]; then
   cp "$ROOT/assets/AppIcon.icns" "$DIST/Contents/Resources/AppIcon.icns"
 fi
 
-cat > "$DIST/Contents/Info.plist" <<'PLIST'
+cat > "$DIST/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -43,9 +45,9 @@ cat > "$DIST/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>$VERSION</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>$BUILD_NUMBER</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -61,6 +63,11 @@ PLIST
 echo "[3/4] ad-hoc 签名"
 codesign --force --deep --sign - "$DIST" >/dev/null 2>&1
 codesign --verify --deep --strict "$DIST"
+
+if [ "$SKIP_INSTALL" = "1" ]; then
+  echo "[4/4] SKIP_INSTALL=1，跳过安装（仅保留 dist 产物）"
+  exit 0
+fi
 
 echo "[4/4] 安装到 $INSTALL_APP"
 mkdir -p "$INSTALL_DIR"
