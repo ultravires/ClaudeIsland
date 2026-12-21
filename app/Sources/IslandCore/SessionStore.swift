@@ -12,13 +12,13 @@ public struct IslandConfig: Codable, Sendable, Equatable {
     public var maxVisibleSessions: Int
     /// "main"（默认，主屏）| "mouse"（鼠标所在屏）| "builtin"（内建屏）
     public var screen: String?
-    /// 菜单栏模式（默认 true）：图标/胶囊态完全落在系统菜单栏高度内，不遮挡应用窗口；
-    /// 点击才展开详细面板，点击外部 / Esc / 鼠标移开自动收起。false 恢复悬浮面板样式。
+    /// 菜单栏模式（默认 true）：状态面板使用紧凑光晕并紧贴菜单栏下方；false 使用标准光晕。
+    /// 无论取值如何，默认都不展示顶部悬浮胶囊，只有点击菜单栏图标才弹出状态面板，失去焦点自动隐藏。
     public var menuBarMode: Bool
 
     public init(
         autoLaunch: Bool = true,
-        hideWhenIdle: Bool = true,
+        hideWhenIdle: Bool = false,
         doneDisplaySeconds: Double = 6,
         staleMinutes: Double = 120,
         maxVisibleSessions: Int = 5,

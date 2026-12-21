@@ -19,6 +19,9 @@ enum BrandMark {
     static let bottomBarRect = CGRect(x: 109, y: 68, width: 204, height: 16)
     static let dotRect = CGRect(x: 328.5, y: 34.5, width: 26, height: 26)
 
+    /// 菜单栏工作态转圈动画的帧数（每帧 20°，一圈 18 帧）。
+    static let spinnerFrameCount = 18
+
     /// 供菜单栏 NSStatusItem 使用的单色模板图标：isTemplate 会自动适配深浅色菜单栏。
     @MainActor
     static func statusItemImage(height: CGFloat = 16) -> NSImage {
@@ -88,18 +91,108 @@ enum BrandMark {
         image.isTemplate = true
         return image
     }
+
+    /// 菜单栏状态项的状态图标：思考中橙色转圈 / 等待授权黄色举手 / 完成绿色圆点，
+    /// 其余状态（空闲/默认）回退为单色应用图标模板。
+    @MainActor
+    static func statusImage(for status: IslandStatus, frame: Int = 0, height: CGFloat = 16) -> NSImage {
+        switch status {
+        case .working:
+            return spinnerImage(height: height, frame: frame)
+        case .waiting:
+            return handImage(height: height)
+        case .done:
+            return dotImage(height: height)
+        default:
+            return statusItemImage(height: height)
+        }
+    }
+
+    @MainActor
+    private static func spinnerImage(height: CGFloat, frame: Int) -> NSImage {
+        let size = CGSize(width: height, height: height)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let lineWidth = max(1.6, height * 0.12)
+            let radius = (height - lineWidth) / 2 - 0.5
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let rotation = Double(frame) / Double(spinnerFrameCount) * 360.0
+            let path = NSBezierPath()
+            path.appendArc(
+                withCenter: center,
+                radius: radius,
+                startAngle: CGFloat(rotation + 28.8),
+                endAngle: CGFloat(rotation + 28.8 + 230.4),
+                clockwise: false
+            )
+            path.lineWidth = lineWidth
+            path.lineCapStyle = .round
+            NSColor.brandWorking.setStroke()
+            path.stroke()
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+
+    @MainActor
+    private static func handImage(height: CGFloat) -> NSImage {
+        let size = CGSize(width: height, height: height)
+        let config = NSImage.SymbolConfiguration(pointSize: height * 0.82, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.brandWaiting]))
+        let symbol = NSImage(systemSymbolName: "hand.raised.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(config)
+        let image = NSImage(size: size, flipped: false) { rect in
+            guard let symbol else { return false }
+            let maxSide = height * 0.92
+            let scale = min(maxSide / max(symbol.size.width, 1), maxSide / max(symbol.size.height, 1))
+            let drawSize = CGSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
+            let drawRect = NSRect(
+                x: rect.midX - drawSize.width / 2,
+                y: rect.midY - drawSize.height / 2,
+                width: drawSize.width,
+                height: drawSize.height
+            )
+            symbol.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1)
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+
+    @MainActor
+    private static func dotImage(height: CGFloat) -> NSImage {
+        let size = CGSize(width: height, height: height)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let diameter = max(8, height * 0.44)
+            let dotRect = NSRect(
+                x: rect.midX - diameter / 2,
+                y: rect.midY - diameter / 2,
+                width: diameter,
+                height: diameter
+            )
+            NSColor.brandDone.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
 }
 
-/// 顶部图标态使用的应用图标药丸：固定保留两条白色横线与右侧绿点，
-/// 左侧槽位按状态切换为旋转马蹄 / 举手 / 对勾 / 静态马蹄。
-struct BrandMarkView: View {
-    let status: IslandStatus
+private extension NSColor {
+    static let brandWorking = NSColor(calibratedRed: 0.93, green: 0.49, blue: 0.32, alpha: 1)
+    static let brandWaiting = NSColor(calibratedRed: 1.00, green: 0.72, blue: 0.26, alpha: 1)
+    static let brandDone = NSColor(calibratedRed: 0.24, green: 0.84, blue: 0.56, alpha: 1)
+}
 
+/// 默认应用图标药丸：左侧橙色马蹄、两条白色横线与右侧绿点。
+/// 状态符号由 `StatusSymbolView` 整体替代，不再画在药丸内部。
+struct BrandMarkView: View {
     var body: some View {
         GeometryReader { geo in
             let scale = geo.size.height / BrandMark.pillSize.height
             ZStack(alignment: .topLeading) {
-                leadingGlyph(scale: scale)
+                BrandHorseshoe(scale: scale)
                     .position(
                         x: BrandMark.horseshoeCenter.x * scale,
                         y: BrandMark.horseshoeCenter.y * scale
@@ -140,51 +233,13 @@ struct BrandMarkView: View {
             }
         }
     }
-
-    @ViewBuilder
-    private func leadingGlyph(scale: CGFloat) -> some View {
-        switch status {
-        case .working:
-            BrandHorseshoe(scale: scale, spinning: true)
-        case .waiting:
-            Image(systemName: "hand.raised.fill")
-                .font(.system(size: 38 * scale, weight: .semibold))
-                .foregroundStyle(Color.islandWaiting)
-                .symbolEffect(.pulse, options: .repeating)
-        case .done:
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 42 * scale, weight: .semibold))
-                .foregroundStyle(Color.islandDone)
-        default:
-            BrandHorseshoe(scale: scale)
-        }
-    }
 }
 
-/// 应用图标里的橙色马蹄（约 252° 的圆弧 + 圆头端点）；工作状态下绕中心旋转，沿用原旋转弧语义。
+/// 应用图标里的橙色马蹄（约 252° 的圆弧 + 圆头端点）。
 struct BrandHorseshoe: View {
     var scale: CGFloat = 1
-    var spinning: Bool = false
 
     var body: some View {
-        Group {
-            if spinning {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
-                    let t = context.date.timeIntervalSinceReferenceDate
-                    let angle = (t * 300).truncatingRemainder(dividingBy: 360)
-                    arc.rotationEffect(.degrees(angle))
-                }
-            } else {
-                arc
-            }
-        }
-        .frame(
-            width: BrandMark.horseshoeRadius * 2 * scale,
-            height: BrandMark.horseshoeRadius * 2 * scale
-        )
-    }
-
-    private var arc: some View {
         Circle()
             .trim(from: 0, to: BrandMark.horseshoeSweepDegrees / 360)
             .stroke(
@@ -195,5 +250,9 @@ struct BrandHorseshoe: View {
                 )
             )
             .rotationEffect(.degrees(BrandMark.horseshoeStartDegrees))
+            .frame(
+                width: BrandMark.horseshoeRadius * 2 * scale,
+                height: BrandMark.horseshoeRadius * 2 * scale
+            )
     }
 }

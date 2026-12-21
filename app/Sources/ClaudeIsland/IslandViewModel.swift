@@ -6,8 +6,8 @@ import SwiftUI
 @MainActor
 final class IslandViewModel: ObservableObject {
     @Published private(set) var snapshot: IslandSnapshot = .empty
-    @Published private(set) var isHovered = false
-    @Published private(set) var isPinned = false
+    /// 状态面板是否正在展示；默认隐藏，由菜单栏图标点击驱动。
+    @Published private(set) var isPresented = false
     @Published private(set) var now = Date()
     /// 当前屏幕/配置对应的布局外观；菜单栏模式下收起态被限制在菜单栏高度内。
     @Published var chrome: IslandChrome = .standard
@@ -21,7 +21,6 @@ final class IslandViewModel: ObservableObject {
     /// 会话状态的唯一真源（纯内存），由 socket 收到的事件驱动更新。
     let registry = SessionRegistry()
 
-    private var hoverOutWork: DispatchWorkItem?
     private var tickTimer: Timer?
     private var hasStarted = false
 
@@ -29,15 +28,9 @@ final class IslandViewModel: ObservableObject {
         self.store = store
     }
 
-    /// 渐进式披露阶段：默认图标 → 悬停简易胶囊 → 点击详细面板。
-    var stage: IslandStage {
-        if isPinned && !snapshot.sessions.isEmpty { return .detail }
-        if isHovered { return .capsule }
-        return .icon
-    }
-
+    /// 面板窗口的内容始终是状态面板本身，不再存在可切换的图标态；隐藏时整窗 orderOut。
     var expanded: Bool {
-        stage == .detail
+        isPresented
     }
 
     /// 启动时读取配置并做第一次快照。
@@ -71,11 +64,10 @@ final class IslandViewModel: ObservableObject {
         let changed = next != snapshot
         if changed {
             snapshot = next
-            if snapshot.sessions.isEmpty && isPinned { isPinned = false }
         }
         // 调试/自动化验证用：强制保持展开态（锁屏或无鼠标环境下检查展开布局）。
-        if ProcessInfo.processInfo.environment["CLAUDE_ISLAND_FORCE_EXPANDED"] == "1", !snapshot.sessions.isEmpty, !isPinned {
-            isPinned = true
+        if ProcessInfo.processInfo.environment["CLAUDE_ISLAND_FORCE_EXPANDED"] == "1", !snapshot.sessions.isEmpty, !isPresented {
+            isPresented = true
             notifyLayout()
         }
         if changed || forceLayout {
@@ -104,39 +96,16 @@ final class IslandViewModel: ObservableObject {
         tickTimer = timer
     }
 
-    func setHover(_ hovering: Bool) {
-        // 菜单栏模式同样允许悬停显示简易胶囊：胶囊仍落在菜单栏高度内，不会遮挡应用窗口；
-        // 详细面板只由点击展开。
-        hoverOutWork?.cancel()
-        hoverOutWork = nil
-        if hovering {
-            guard !isHovered else { return }
-            isHovered = true
-            notifyLayout()
-        } else {
-            // 鼠标移出后稍等片刻再收起，避免在胶囊边缘抖动。
-            let work = DispatchWorkItem { [weak self] in
-                guard let self, self.isHovered else { return }
-                self.isHovered = false
-                self.notifyLayout()
-            }
-            hoverOutWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
-        }
-    }
-
-    /// 点击图标/胶囊进入详细面板，再次点击（或 Esc / 点击外部）回到图标态。
-    func togglePinned() {
-        guard !snapshot.sessions.isEmpty else { return }
-        isPinned.toggle()
+    /// 点击菜单栏图标切换状态面板。
+    func togglePresented() {
+        isPresented.toggle()
         notifyLayout()
     }
 
+    /// 面板失去焦点 / 按 Esc 时隐藏。
     func collapse() {
-        isPinned = false
-        isHovered = false
-        hoverOutWork?.cancel()
-        hoverOutWork = nil
+        guard isPresented else { return }
+        isPresented = false
         notifyLayout()
     }
 

@@ -207,12 +207,24 @@ final class IslandCoreTests: XCTestCase {
         XCTAssertEqual(IslandLayout.rowHeight(withoutPrompt), IslandLayout.expandedRowBaseHeight)
     }
 
+    func testEmptyExpandedPanelHeightIncludesPlaceholder() {
+        let size = IslandLayout.pillSize(snapshot: .empty, expanded: true)
+        XCTAssertEqual(size.width, IslandLayout.expandedWidth)
+        let expected = IslandLayout.expandedTopPadding + IslandLayout.expandedHeaderHeight
+            + IslandLayout.expandedDividerBlock
+            + IslandLayout.expandedEmptyHeight
+            + IslandLayout.expandedBottomPadding
+        XCTAssertEqual(size.height, expected, accuracy: 0.001)
+    }
+
     func testWindowOriginCentersAtTopOfScreen() {
         let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         let size = CGSize(width: 384, height: 70)
         let origin = IslandLayout.windowOrigin(windowSize: size, screenFrame: screen)
         XCTAssertEqual(origin.x, 1920.0 / 2 - 192, accuracy: 0.001)
         XCTAssertEqual(origin.y, 1080 - 70 - IslandLayout.windowTopMargin, accuracy: 0.001)
+        let below = IslandLayout.windowOrigin(windowSize: size, screenFrame: screen, topOffset: 28)
+        XCTAssertEqual(below.y, 1080 - 70 - IslandLayout.windowTopMargin - 28, accuracy: 0.001)
     }
 
     func testMenuBarChromeCollapsedWindowStaysInsideMenuBar() {
@@ -239,6 +251,40 @@ final class IslandCoreTests: XCTestCase {
         XCTAssertTrue(defaults.menuBarMode)
         let off = try JSONDecoder().decode(IslandConfig.self, from: Data(#"{"menuBarMode": false}"#.utf8))
         XCTAssertFalse(off.menuBarMode)
+    }
+
+    func testHideWhenIdleDefaultsOffAndIconStageShowsDefaultAppIcon() {
+        XCTAssertFalse(IslandConfig().hideWhenIdle)
+        let idle = SnapshotBuilder.build(
+            sessions: [session(id: "i", status: .idle)],
+            now: now, config: IslandConfig(), isProcessAlive: { _ in true }
+        )
+        XCTAssertEqual(idle.idleCount, 1)
+        XCTAssertEqual(idle.iconStatus, .idle)
+        XCTAssertEqual(IslandLayout.pillSize(snapshot: idle, stage: .icon),
+                       IslandLayout.iconSize(chrome: .standard))
+    }
+
+    func testIconStatusPriorityAndSymbolSize() {
+        let snap = SnapshotBuilder.build(
+            sessions: [
+                session(id: "d", status: .done, finishedAgo: 2),
+                session(id: "w", status: .working),
+                session(id: "a", status: .waiting),
+            ],
+            now: now, config: IslandConfig(), isProcessAlive: { _ in true }
+        )
+        XCTAssertEqual(snap.iconStatus, .waiting)
+
+        let working = SnapshotBuilder.build(
+            sessions: [session(id: "w", status: .working), session(id: "d", status: .done, finishedAgo: 2)],
+            now: now, config: IslandConfig(), isProcessAlive: { _ in true }
+        )
+        XCTAssertEqual(working.iconStatus, .working)
+        let size = IslandLayout.pillSize(snapshot: working, stage: .icon)
+        XCTAssertEqual(size, CGSize(width: IslandLayout.iconHeight, height: IslandLayout.iconHeight))
+        XCTAssertEqual(IslandLayout.iconSize(snapshot: .empty, chrome: .standard),
+                       IslandLayout.iconSize(chrome: .standard))
     }
 
     // MARK: Prompt line & elapsed
@@ -380,11 +426,12 @@ final class IslandCoreTests: XCTestCase {
 
     func testHiddenIdleSessionSchedulesNoWakeups() {
         let idle = session(id: "i", status: .idle, pid: 4242)
+        let cfg = IslandConfig(hideWhenIdle: true)
         let snap = SnapshotBuilder.build(
-            sessions: [idle], now: now, config: IslandConfig(), isProcessAlive: { _ in true }
+            sessions: [idle], now: now, config: cfg, isProcessAlive: { _ in true }
         )
         XCTAssertNil(RefreshScheduler.nextDeadline(
-            rawSessions: [idle], snapshot: snap, config: IslandConfig(), now: now
+            rawSessions: [idle], snapshot: snap, config: cfg, now: now
         ))
     }
 

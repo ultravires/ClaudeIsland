@@ -67,9 +67,21 @@ public enum IslandLayout {
     /// 图标态与应用图标中的药丸保持同一比例（380 × 120）。
     public static let iconAspectRatio: CGFloat = 380.0 / 120.0
 
+    /// 默认（空闲）图标态的尺寸：完整应用图标药丸。
     public static func iconSize(chrome: IslandChrome) -> CGSize {
         let height = chrome.iconHeight
         return CGSize(width: (height * iconAspectRatio).rounded(), height: height)
+    }
+
+    /// 按状态取图标态尺寸：进行中/等待/完成只显示状态符号，用方形最小命中区；
+    /// 空闲或默认时显示完整应用图标药丸。
+    public static func iconSize(snapshot: IslandSnapshot, chrome: IslandChrome) -> CGSize {
+        switch snapshot.iconStatus {
+        case .working, .waiting, .done:
+            return CGSize(width: chrome.iconHeight, height: chrome.iconHeight)
+        default:
+            return iconSize(chrome: chrome)
+        }
     }
 
     public static let expandedWidth: CGFloat = 416
@@ -78,6 +90,7 @@ public enum IslandLayout {
     public static let expandedBottomPadding: CGFloat = 12
     public static let expandedDividerBlock: CGFloat = 17 // 8 + 1 + 8
     public static let expandedRowSpacing: CGFloat = 6
+    public static let expandedEmptyHeight: CGFloat = 44
     public static let expandedRowBaseHeight: CGFloat = 55
     public static let expandedRowPromptExtra: CGFloat = 17
     public static let expandedOverflowHeight: CGFloat = 22
@@ -101,21 +114,23 @@ public enum IslandLayout {
 
     /// 胶囊本体（不含 halo）的尺寸。
     public static func pillSize(snapshot: IslandSnapshot, stage: IslandStage, chrome: IslandChrome) -> CGSize {
-        if snapshot.sessions.isEmpty {
+        if snapshot.sessions.isEmpty && stage != .detail {
             return stage == .capsule
                 ? CGSize(width: collapsedIdleWidth, height: chrome.idleHeight)
-                : iconSize(chrome: chrome)
+                : iconSize(snapshot: snapshot, chrome: chrome)
         }
         switch stage {
         case .icon:
-            return iconSize(chrome: chrome)
+            return iconSize(snapshot: snapshot, chrome: chrome)
         case .capsule:
             let width = snapshot.sessions.count == 1 ? collapsedSingleWidth : collapsedMultiWidth
             return CGSize(width: width, height: chrome.collapsedHeight)
         case .detail:
             let rows = snapshot.sessions
-            let rowsHeight = rows.reduce(CGFloat(0)) { $0 + rowHeight($1) }
-                + CGFloat(max(0, rows.count - 1)) * expandedRowSpacing
+            let rowsHeight = rows.isEmpty
+                ? expandedEmptyHeight
+                : rows.reduce(CGFloat(0)) { $0 + rowHeight($1) }
+                    + CGFloat(max(0, rows.count - 1)) * expandedRowSpacing
             let overflowHeight = snapshot.overflow > 0 ? expandedOverflowHeight : 0
             let height = expandedTopPadding + expandedHeaderHeight + expandedDividerBlock
                 + rowsHeight + overflowHeight + expandedBottomPadding
@@ -145,11 +160,11 @@ public enum IslandLayout {
         windowSize(snapshot: snapshot, stage: stage, chrome: .standard)
     }
 
-    /// 以屏幕顶部水平居中定位窗口。
-    public static func windowOrigin(windowSize: CGSize, screenFrame: CGRect) -> CGPoint {
+    /// 以屏幕顶部水平居中定位窗口；topOffset 用于把窗口整体下移到菜单栏下方。
+    public static func windowOrigin(windowSize: CGSize, screenFrame: CGRect, topOffset: CGFloat = 0) -> CGPoint {
         CGPoint(
             x: screenFrame.midX - windowSize.width / 2,
-            y: screenFrame.maxY - windowSize.height - windowTopMargin
+            y: screenFrame.maxY - windowSize.height - windowTopMargin - topOffset
         )
     }
 }

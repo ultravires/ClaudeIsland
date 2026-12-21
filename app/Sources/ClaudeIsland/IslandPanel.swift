@@ -25,7 +25,9 @@ final class IslandPanel: NSPanel {
         acceptsMouseMovedEvents = true
         animationBehavior = .none
         isReleasedWhenClosed = false
-        becomesKeyOnlyIfNeeded = true
+        // 面板展示时需要真正成为 key window，才能通过失去焦点通知自动隐藏。
+        becomesKeyOnlyIfNeeded = false
+        // 默认隐藏，由菜单栏图标的显示/隐藏动作控制可见性。
     }
 
     override func keyDown(with event: NSEvent) {

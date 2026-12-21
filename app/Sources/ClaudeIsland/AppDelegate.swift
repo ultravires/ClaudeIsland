@@ -10,12 +10,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: IslandPanel!
     private var hostingView: NSHostingView<IslandRootView>!
     private var statusItem: NSStatusItem?
+    private var statusMenu: NSMenu?
+    private var statusItemStatus: IslandStatus?
+    private var menuBarAnimationTimer: Timer?
+    private var menuBarAnimationFrame = 0
     private var socketServer: IslandSocketServer?
-    private var outsideClickMonitor: Any?
     private var resignKeyObserver: Any?
-    private var mouseLeaveTimer: Timer?
-    private var pointerSeenInsidePanel = false
-    private var pointerOutsideSince: Date?
+    private var resignActiveObserver: Any?
+    private var pendingFocusCollapse: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -39,17 +41,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, self.viewModel.expanded else { return }
             self.viewModel.collapse()
         }
-        // 展开时面板会临时成为 key window（用于接收 Esc）；点击外部窗口会立刻失去 key，
-        // 以此作为自动收起信号，不依赖辅助功能权限的全局事件监听。
+        // 状态面板是临时浮层：成为 key window 后一旦失去焦点（点击其他应用/桌面）立即隐藏。
         resignKeyObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification,
             object: panel,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.viewModel.expanded, self.viewModel.config.menuBarMode else { return }
-                self.viewModel.collapse()
-            }
+            Task { @MainActor in self?.handlePanelLostFocus() }
+        }
+        resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.handlePanelLostFocus() }
         }
 
         setUpStatusItem()
@@ -65,12 +70,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         socketServer?.stop()
         socketServer = nil
-        removeOutsideClickMonitor()
-        stopMouseLeaveTracking()
-        if let resignKeyObserver {
-            NotificationCenter.default.removeObserver(resignKeyObserver)
-            self.resignKeyObserver = nil
+        stopMenuBarAnimation()
+        for observer in [resignKeyObserver, resignActiveObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(observer)
         }
+        resignKeyObserver = nil
+        resignActiveObserver = nil
         viewModel?.stop()
         store?.removePID(ifEquals: getpid())
     }
@@ -121,130 +126,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .menuBar(menuBarHeight: menuBarHeight(for: screen))
     }
 
-    /// 菜单栏模式下展开态是临时浮层：点击外部任意位置立刻收起。
-    private func updateOutsideClickMonitor(expanded: Bool) {
-        let shouldMonitor = expanded && viewModel.config.menuBarMode
-        if shouldMonitor, outsideClickMonitor == nil {
-            outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
-                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-            ) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.viewModel.expanded, self.viewModel.config.menuBarMode else { return }
-                    self.viewModel.collapse()
-                }
-            }
-        } else if !shouldMonitor {
-            removeOutsideClickMonitor()
-        }
-    }
-
-    private func removeOutsideClickMonitor() {
-        guard let monitor = outsideClickMonitor else { return }
-        NSEvent.removeMonitor(monitor)
-        outsideClickMonitor = nil
-    }
-
-    /// 菜单栏模式的展开浮层是临时的：展开期间轻量轮询指针位置，
-    /// 指针进入过面板后一旦移出超过 0.18s 即自动收起。只在展开期间挂 12.5Hz 定时器。
-    private func updateMouseLeaveTracking(expanded: Bool, frame: NSRect) {
-        guard expanded && viewModel.config.menuBarMode else {
-            stopMouseLeaveTracking()
-            return
-        }
-        guard mouseLeaveTimer == nil else { return }
-        pointerSeenInsidePanel = frame.contains(NSEvent.mouseLocation)
-        pointerOutsideSince = nil
-        let timer = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.checkMouseLeftPanel() }
-        }
-        timer.tolerance = 0.03
-        RunLoop.main.add(timer, forMode: .common)
-        mouseLeaveTimer = timer
-    }
-
-    private func checkMouseLeftPanel() {
-        guard let panel, viewModel.expanded, viewModel.config.menuBarMode else {
-            stopMouseLeaveTracking()
-            return
-        }
-        if panel.frame.contains(NSEvent.mouseLocation) {
-            pointerSeenInsidePanel = true
-            pointerOutsideSince = nil
-        } else if pointerSeenInsidePanel {
-            let now = Date()
-            if let since = pointerOutsideSince {
-                if now.timeIntervalSince(since) >= 0.18 {
-                    viewModel.collapse()
-                }
-            } else {
-                pointerOutsideSince = now
-            }
-        }
-    }
-
-    private func stopMouseLeaveTracking() {
-        mouseLeaveTimer?.invalidate()
-        mouseLeaveTimer = nil
-        pointerSeenInsidePanel = false
-        pointerOutsideSince = nil
-    }
-
-    /// 展开时让面板成为 key window 以接收 Esc；收起时归还焦点，避免抢走键盘输入。
-    private func syncKeyWindowState(expanded: Bool) {
-        guard let panel else { return }
-        if expanded && viewModel.config.menuBarMode {
-            if !panel.isKeyWindow { panel.makeKey() }
-        } else if panel.isKeyWindow {
-            panel.resignKey()
-        }
-    }
-
+    /// 菜单栏图标点击后状态面板才出现；默认不展示任何顶部悬浮胶囊。
     private func applyLayout(animated: Bool) {
         guard let panel, let viewModel, let screen = targetScreen() else { return }
         let chrome = self.chrome(for: screen)
         if viewModel.chrome != chrome { viewModel.chrome = chrome }
         let snapshot = viewModel.snapshot
-        let stage = viewModel.stage
-        let expanded = viewModel.expanded
-        let size = IslandLayout.windowSize(snapshot: snapshot, stage: stage, chrome: chrome)
-        let origin = IslandLayout.windowOrigin(windowSize: size, screenFrame: screen.frame)
-        let frame = NSRect(origin: origin, size: size)
-        let shouldHide = snapshot.isEmpty && viewModel.config.hideWhenIdle
-        updateOutsideClickMonitor(expanded: expanded)
-        if shouldHide { stopMouseLeaveTracking() } else { updateMouseLeaveTracking(expanded: expanded, frame: frame) }
+        updateStatusItem(for: snapshot)
 
-        if shouldHide {
-            guard panel.isVisible else { return }
-            if panel.isKeyWindow { panel.resignKey() }
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                panel.animator().alphaValue = 0
-            } completionHandler: {
-                Task { @MainActor in
-                    if self.viewModel.snapshot.isEmpty && self.viewModel.config.hideWhenIdle {
-                        self.panel.orderOut(nil)
-                    }
-                }
-            }
+        guard viewModel.isPresented else {
+            hidePanel(panel)
             return
         }
+
+        let size = IslandLayout.windowSize(snapshot: snapshot, stage: .detail, chrome: chrome)
+        // 状态面板从菜单栏下方弹出，避免遮住菜单栏图标本身（再次点击图标即可收起）。
+        let topOffset = viewModel.config.menuBarMode ? menuBarHeight(for: screen) + 4 : 0
+        let origin = IslandLayout.windowOrigin(windowSize: size, screenFrame: screen.frame, topOffset: topOffset)
+        let frame = NSRect(origin: origin, size: size)
 
         if !panel.isVisible {
             panel.setFrame(frame, display: true)
             panel.alphaValue = 0
             panel.orderFrontRegardless()
+            focusPanel(panel)
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.22
+                ctx.duration = 0.18
                 panel.animator().alphaValue = 1
             }
-            syncKeyWindowState(expanded: expanded)
             return
         }
 
         if panel.frame != frame {
             if animated {
                 NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.26
+                    ctx.duration = 0.24
                     ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
                     panel.animator().setFrame(frame, display: true)
                 }
@@ -253,7 +169,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if panel.alphaValue < 1 { panel.alphaValue = 1 }
-        syncKeyWindowState(expanded: expanded)
+    }
+
+    /// 展示状态面板时激活 App 并让面板成为 key window，以便接收 Esc 与失去焦点通知。
+    private func focusPanel(_ panel: IslandPanel) {
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func hidePanel(_ panel: IslandPanel) {
+        guard panel.isVisible else { return }
+        if panel.isKeyWindow { panel.resignKey() }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.14
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, !self.viewModel.isPresented else { return }
+                self.panel.orderOut(nil)
+                // 归还焦点给之前的前台应用。
+                if NSApp.isActive { NSApp.hide(nil) }
+            }
+        }
+    }
+
+    /// 面板失去焦点（didResignKey / App 失去激活）时自动隐藏。
+    /// 点击菜单栏图标本身也会先触发失去焦点，因此延迟一个极短窗口再收起；
+    /// 若随后收到状态项点击动作，会取消这次收起并交由点击动作切换，避免“刚关又开”。
+    private func handlePanelLostFocus() {
+        guard viewModel.isPresented, pendingFocusCollapse == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.pendingFocusCollapse = nil
+                guard self.viewModel.isPresented else { return }
+                self.viewModel.collapse()
+            }
+        }
+        pendingFocusCollapse = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
+    }
+
+    private func cancelPendingFocusCollapse() {
+        pendingFocusCollapse?.cancel()
+        pendingFocusCollapse = nil
     }
 
     // MARK: - 菜单栏图标
@@ -264,15 +223,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image = BrandMark.statusItemImage()
             button.imagePosition = .imageOnly
             button.toolTip = "Claude Island"
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
         let menu = NSMenu()
-        menu.addItem(makeItem("展开 / 收起灵动岛", #selector(toggleExpanded), key: ""))
+        menu.addItem(makeItem("显示 / 隐藏状态面板", #selector(toggleStatusPanel), key: ""))
         menu.addItem(makeItem("重新加载配置", #selector(reloadConfig), key: ""))
         menu.addItem(makeItem("清除已完成会话", #selector(clearFinished), key: ""))
         menu.addItem(.separator())
         menu.addItem(makeItem("退出 Claude Island", #selector(quit), key: "q"))
-        item.menu = menu
+        statusMenu = menu
         statusItem = item
     }
 
@@ -282,23 +244,90 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return item
     }
 
-    @objc private func toggleExpanded() {
-        if viewModel.expanded {
-            viewModel.collapse()
-        } else {
-            viewModel.togglePinned()
+    /// 菜单栏状态项与顶部图标态保持同一套状态语言：思考中橙色转圈 / 等待授权黄色举手 /
+    /// 完成绿色圆点，空闲或完成后恢复单色应用图标。
+    private func updateStatusItem(for snapshot: IslandSnapshot) {
+        let status = snapshot.iconStatus
+        guard status != statusItemStatus else { return }
+        statusItemStatus = status
+        stopMenuBarAnimation()
+        switch status {
+        case .working:
+            menuBarAnimationFrame = 0
+            applyMenuBarImage(BrandMark.statusImage(for: .working, frame: 0))
+            startMenuBarAnimation()
+        case .waiting, .done:
+            applyMenuBarImage(BrandMark.statusImage(for: status))
+        default:
+            applyMenuBarImage(BrandMark.statusItemImage())
         }
+    }
+
+    private func applyMenuBarImage(_ image: NSImage) {
+        guard let button = statusItem?.button else { return }
+        button.image = image
+        button.imagePosition = .imageOnly
+    }
+
+    private func startMenuBarAnimation() {
+        let timer = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.advanceMenuBarAnimation() }
+        }
+        timer.tolerance = 0.01
+        RunLoop.main.add(timer, forMode: .common)
+        menuBarAnimationTimer = timer
+    }
+
+    private func advanceMenuBarAnimation() {
+        guard statusItemStatus == .working else {
+            stopMenuBarAnimation()
+            return
+        }
+        menuBarAnimationFrame = (menuBarAnimationFrame + 1) % BrandMark.spinnerFrameCount
+        applyMenuBarImage(BrandMark.statusImage(for: .working, frame: menuBarAnimationFrame))
+    }
+
+    private func stopMenuBarAnimation() {
+        menuBarAnimationTimer?.invalidate()
+        menuBarAnimationTimer = nil
+    }
+
+    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        // 顶部菜单弹出期间不重复响应。
+        guard statusItem?.menu == nil else { return }
+        cancelPendingFocusCollapse()
+        let event = NSApp.currentEvent
+        let isSecondary = event?.type == .rightMouseUp
+            || event?.modifierFlags.contains(.control) == true
+        if isSecondary {
+            presentStatusMenu(sender)
+        } else {
+            toggleStatusPanel()
+        }
+    }
+
+    /// 左键点击菜单栏图标直接切换状态面板；右键（或 Control 点击）弹出功能菜单。
+    private func presentStatusMenu(_ sender: NSStatusBarButton) {
+        cancelPendingFocusCollapse()
+        viewModel.collapse()
+        guard let statusItem, let statusMenu else { return }
+        statusItem.menu = statusMenu
+        sender.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func toggleStatusPanel() {
+        viewModel.togglePresented()
+        // 在状态项点击事件内同步完成布局与聚焦，确保系统把激活权限授予本次用户交互。
         applyLayout(animated: true)
     }
 
     @objc private func reloadConfig() {
         viewModel.reloadConfig()
-        applyLayout(animated: false)
     }
 
     @objc private func clearFinished() {
         viewModel.clearFinished()
-        applyLayout(animated: true)
     }
 
     @objc private func quit() {

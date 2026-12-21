@@ -31,6 +31,14 @@ public struct IslandSnapshot: Equatable, Sendable {
     public var overflow: Int { max(0, totalCount - sessions.count) }
     public var hasActive: Bool { runningCount + waitingCount > 0 }
     public var primary: SessionState? { sessions.first }
+    /// 图标态聚合状态：等待 > 运行中 > 已完成 > 空闲（空闲显示默认应用图标）。
+    public var iconStatus: IslandStatus {
+        if waitingCount > 0 { return .waiting }
+        if runningCount > 0 { return .working }
+        if doneCount > 0 { return .done }
+        if idleCount > 0 { return .idle }
+        return primary?.status ?? .idle
+    }
 
     public static let empty = IslandSnapshot()
 }

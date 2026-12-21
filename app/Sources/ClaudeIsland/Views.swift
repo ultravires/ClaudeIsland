@@ -23,7 +23,7 @@ struct IslandContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if stage == .detail && !snapshot.sessions.isEmpty {
+            if stage == .detail {
                 ExpandedIslandView(snapshot: snapshot, now: now)
                     .background(IslandBackground(shape: RoundedRectangle(cornerRadius: 26, style: .continuous)))
             } else if snapshot.sessions.isEmpty {
@@ -46,8 +46,7 @@ struct IslandContentView: View {
     }
 
     private var iconOnly: some View {
-        IconOnlyView(snapshot: snapshot, height: IslandLayout.iconSize(chrome: chrome).height)
-            .background(IslandBackground(shape: Capsule()))
+        IconOnlyView(snapshot: snapshot, height: IslandLayout.iconSize(snapshot: snapshot, chrome: chrome).height)
     }
 }
 
@@ -57,13 +56,11 @@ struct IslandRootView: View {
     var body: some View {
         IslandContentView(
             snapshot: viewModel.snapshot,
-            stage: viewModel.stage,
+            stage: .detail,
             now: viewModel.now,
             chrome: viewModel.chrome
         )
         .contentShape(Rectangle())
-        .onHover { viewModel.setHover($0) }
-        .onTapGesture { viewModel.togglePinned() }
         .onExitCommand { viewModel.collapse() }
     }
 }
@@ -180,26 +177,54 @@ struct SubagentBadge: View {
 
 // MARK: - 图标态（默认）
 
-/// 默认态只显示应用图标同款的状态药丸，占用最小的屏幕空间；悬停后才展开为简易胶囊。
+/// 默认态占用最小的屏幕空间：无活动（空闲或完成已过展示时长）时显示应用图标药丸；
+/// 思考中 / 等待授权 / 刚完成时整体切换为对应的状态符号。
 struct IconOnlyView: View {
     let snapshot: IslandSnapshot
     var height: CGFloat = IslandLayout.iconHeight
 
     var body: some View {
-        BrandMarkView(status: aggregateStatus)
-            .frame(
-                width: (height * IslandLayout.iconAspectRatio).rounded(),
-                height: height
-            )
+        switch status {
+        case .working, .waiting, .done:
+            StatusSymbolView(status: status, size: height)
+        default:
+            BrandMarkView()
+                .frame(
+                    width: (height * IslandLayout.iconAspectRatio).rounded(),
+                    height: height
+                )
+                .background(IslandBackground(shape: Capsule()))
+        }
     }
 
-    /// 多会话时按 等待 > 运行中 > 已完成 > 空闲 的优先级取聚合状态。
-    private var aggregateStatus: IslandStatus {
-        if snapshot.waitingCount > 0 { return .waiting }
-        if snapshot.runningCount > 0 { return .working }
-        if snapshot.doneCount > 0 { return .done }
-        if snapshot.idleCount > 0 { return .idle }
-        return snapshot.primary?.status ?? .idle
+    private var status: IslandStatus { snapshot.iconStatus }
+}
+
+/// 图标态的状态符号：橙色旋转圈（思考中）/ 黄色举手（等待授权）/ 绿色圆点（刚完成）。
+struct StatusSymbolView: View {
+    let status: IslandStatus
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            switch status {
+            case .working:
+                IslandSpinner(tint: .islandWorking, lineWidth: max(2, size * 0.12))
+                    .frame(width: size * 0.86, height: size * 0.86)
+            case .waiting:
+                Image(systemName: "hand.raised.fill")
+                    .font(.system(size: size * 0.82, weight: .semibold))
+                    .foregroundStyle(Color.islandWaiting)
+                    .symbolEffect(.pulse, options: .repeating)
+            case .done:
+                Circle()
+                    .fill(Color.islandDone)
+                    .frame(width: max(8, size * 0.44), height: max(8, size * 0.44))
+            default:
+                EmptyView()
+            }
+        }
+        .frame(width: size, height: size)
     }
 }
 
@@ -391,13 +416,21 @@ struct ExpandedIslandView: View {
                 .padding(.bottom, 8)
                 .padding(.horizontal, 12)
 
-            VStack(spacing: IslandLayout.expandedRowSpacing) {
-                ForEach(snapshot.sessions) { session in
-                    SessionRow(session: session, now: now)
-                        .frame(height: IslandLayout.rowHeight(session))
+            if snapshot.sessions.isEmpty {
+                Text("暂无活动会话")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(Color.islandTextTertiary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: IslandLayout.expandedEmptyHeight)
+            } else {
+                VStack(spacing: IslandLayout.expandedRowSpacing) {
+                    ForEach(snapshot.sessions) { session in
+                        SessionRow(session: session, now: now)
+                            .frame(height: IslandLayout.rowHeight(session))
+                    }
                 }
+                .padding(.horizontal, 8)
             }
-            .padding(.horizontal, 8)
 
             if snapshot.overflow > 0 {
                 Text("还有 \(snapshot.overflow) 个会话…")
