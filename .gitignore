@@ -1,0 +1,6 @@
+# Swift Package 构建产物
+app/.build/
+# 构建生成的 App 包
+dist/
+# macOS 系统文件
+.DS_Store

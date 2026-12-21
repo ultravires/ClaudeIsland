@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "claude-island-local",
+  "owner": {
+    "name": "ultravires"
+  },
+  "metadata": {
+    "description": "Claude Island 的本地插件市场（灵动岛状态面板）",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "island-status",
+      "source": "./plugin",
+      "description": "在 macOS 灵动岛（屏幕顶部悬浮胶囊）中实时展示 Claude Code 会话与任务运行状态",
+      "version": "0.1.0",
+      "strict": true
+    }
+  ]
+}

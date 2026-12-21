@@ -1,0 +1,13 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "island-status",
+  "version": "0.1.0",
+  "description": "在 macOS 灵动岛（顶部悬浮胶囊）中实时展示 Claude Code 会话与任务运行状态",
+  "author": {
+    "name": "ultravires"
+  },
+  "hooks": "./hooks/hooks.json",
+  "commands": "./commands",
+  "skills": "./skills",
+  "license": "MIT"
+}
