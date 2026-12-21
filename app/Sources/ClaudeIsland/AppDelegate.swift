@@ -259,11 +259,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - 菜单栏图标
 
     private func setUpStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            let image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Claude Island")
-            image?.isTemplate = true
-            button.image = image
+            button.image = BrandMark.statusItemImage()
+            button.imagePosition = .imageOnly
             button.toolTip = "Claude Island"
         }
 

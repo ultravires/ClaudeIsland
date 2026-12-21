@@ -7,20 +7,20 @@
 ## 特性
 
 - **实时**：通过 Claude Code 插件 hooks 捕获 12 类生命周期事件（会话开始、提问、工具调用前后、授权请求、通知、子代理、上下文压缩、完成、会话结束），经本地 Unix socket 即时送入 App，状态只在内存中折叠，不写会话文件。
-- **渐进式披露**：默认只显示一个状态图标（运行中旋转弧 / 等待确认举手 / 已完成对勾，动态图标表达状态），占用最小的屏幕空间；**悬停**图标展开为简易胶囊（项目名 + 当前活动）；**点击**胶囊才展开详细会话面板。默认「菜单栏模式」下图标与胶囊整体落在系统菜单栏预留高度内，**不遮挡任何应用窗口**；详细面板为临时浮层，点击面板外任意位置、按 Esc 或鼠标移开即自动收起。可在配置中设 `menuBarMode: false` 恢复悬浮样式（面板点击固定，再点取消）。
+- **渐进式披露**：默认只显示应用图标同款的迷你药丸（运行中橙色马蹄旋转 / 等待确认举手 / 已完成绿色对勾，两条白色横线与右侧绿点固定保留，动态图标表达状态），占用最小的屏幕空间；**悬停**图标展开为简易胶囊（项目名 + 当前活动）；**点击**胶囊才展开详细会话面板。默认「菜单栏模式」下图标与胶囊整体落在系统菜单栏预留高度内，**不遮挡任何应用窗口**；详细面板为临时浮层，点击面板外任意位置、按 Esc 或鼠标移开即自动收起。可在配置中设 `menuBarMode: false` 恢复悬浮样式（面板点击固定，再点取消）。
 - **多会话**：同时运行多个 Claude Code 会话时自动聚合展示（等待确认 > 运行中 > 已完成 排序，最多 5 行，溢出提示）。
-- **状态区分**：运行中（珊瑚橙旋转弧）、等待授权/回答（琥珀色举手图标 + 高亮行）、刚完成（绿色对勾，6 秒后自动收起）、空闲（默认隐藏）。
+- **状态区分**：运行中（应用图标中的珊瑚橙马蹄旋转）、等待授权/回答（琥珀色举手图标 + 高亮行）、刚完成（绿色对勾，6 秒后自动收起）、空闲（默认隐藏）。
 - **零侵入**：任何 hook 异常都被吞掉并 `exit 0`；不依赖外部 npm 包；状态目录权限 700、socket 600，磁盘上不残留任何会话状态。完成后 6 秒自动收起，空闲时窗口完全隐藏（不占屏幕、不拦截点击）。
 - **空闲零唤醒**：没有活跃会话时不挂任何定时器，只阻塞等待 socket 事件；有进行中会话时按秒刷新耗时，并在 done 收起、状态保留期到期等时刻按需调度一次性定时器。
 - **自动拉起**：hook 发现 App 未运行时自动后台启动并短暂重试投递（`config.json` 可关闭）。
 
 | 状态 | 图标态（默认） | 悬停胶囊态 | 说明 |
 | --- | --- | --- | --- |
-| 运行中 | ![icon-working](docs/snapshots/preview-icon-working.png) | ![working](docs/snapshots/preview-single-working.png) | 珊瑚橙旋转弧 + 当前工具 + 项目名 + 本轮耗时 |
-| 等待授权 | ![icon-waiting](docs/snapshots/preview-icon-waiting.png) | ![waiting](docs/snapshots/preview-single-waiting.png) | 琥珀色举手图标 + 高亮文字 |
-| 刚完成 | ![icon-done](docs/snapshots/preview-icon-done.png) | ![done](docs/snapshots/preview-single-done.png) | 绿色对勾，几秒后消失 |
+| 运行中 | ![icon-working](docs/snapshots/preview-icon-working.png) | ![working](docs/snapshots/preview-single-working.png) | 应用图标药丸：橙色马蹄旋转 + 当前工具 + 项目名 + 本轮耗时 |
+| 等待授权 | ![icon-waiting](docs/snapshots/preview-icon-waiting.png) | ![waiting](docs/snapshots/preview-single-waiting.png) | 应用图标药丸：琥珀色举手 + 高亮文字 |
+| 刚完成 | ![icon-done](docs/snapshots/preview-icon-done.png) | ![done](docs/snapshots/preview-single-done.png) | 应用图标药丸：绿色对勾，几秒后消失 |
 | 多会话 | ![icon-multi](docs/snapshots/preview-icon-multi.png) | ![multi](docs/snapshots/preview-multi-collapsed.png) | 图标按 等待 > 运行中 > 已完成 取聚合状态；胶囊汇总各状态数量 + 彩色状态点 |
-| 空闲（可选） | ![icon-idle](docs/snapshots/preview-icon-idle.png) | ![idle](docs/snapshots/preview-idle.png) | 默认隐藏，`hideWhenIdle: false` 时显示 |
+| 空闲（可选） | ![icon-idle](docs/snapshots/preview-icon-idle.png) | ![idle](docs/snapshots/preview-idle.png) | 默认隐藏，`hideWhenIdle: false` 时显示静态应用图标药丸 |
 
 子代理会在悬停胶囊/详细面板右侧显示 `👥 2` 徽章（见 `preview-single-subagents.png`）。点击胶囊后的详细面板、溢出态预览见 [`docs/snapshots/`](docs/snapshots/)。
 
@@ -105,7 +105,7 @@ bash scripts/install.sh
 
 - 正常使用 Claude Code 即可，无需额外操作。会话开始时会自动拉起灵动岛（若未运行）。
 - **渐进式交互**：默认只显示屏幕顶部居中的状态图标；**悬停**图标显示简易胶囊；**点击**胶囊展开会话列表面板。菜单栏模式下点击面板外任意位置、按 Esc 或鼠标移开自动收起；`menuBarMode: false` 时为悬浮样式，点击后固定展开、再点一次取消。
-- 菜单栏的胶囊图标（`capsule.fill`）提供：展开/收起、重新加载配置、清除已完成会话、退出。
+- 菜单栏的状态图标（应用图标药丸的单色模板版，自动适配深浅色菜单栏）提供：展开/收起、重新加载配置、清除已完成会话、退出。
 - 斜杠命令（在 Claude Code 中）：
 
 ```

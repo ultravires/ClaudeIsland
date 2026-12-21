@@ -15,13 +15,15 @@ public struct IslandChrome: Equatable, Sendable {
     public var haloBottom: CGFloat
     public var collapsedHeight: CGFloat
     public var idleHeight: CGFloat
+    public var iconHeight: CGFloat
 
     public static let standard = IslandChrome(
         haloX: IslandLayout.haloX,
         haloTop: IslandLayout.haloTop,
         haloBottom: IslandLayout.haloBottom,
         collapsedHeight: IslandLayout.collapsedHeight,
-        idleHeight: IslandLayout.idleHeight
+        idleHeight: IslandLayout.idleHeight,
+        iconHeight: IslandLayout.iconHeight
     )
 
     /// 菜单栏模式：窗口高度 + 顶部间距恰好等于菜单栏高度，收起态不侵入应用窗口。
@@ -31,12 +33,16 @@ public struct IslandChrome: Equatable, Sendable {
         let haloBottom: CGFloat = 2
         let available = menuBarHeight - IslandLayout.windowTopMargin - haloTop - haloBottom
         let collapsed = max(18, min(36, available))
+        // 图标态沿用应用图标的宽药丸比例；菜单栏模式下压到 18pt 高（约 57pt 宽），
+        // 与菜单栏图标尺寸相当，状态项密集时也不会盖住相邻菜单栏图标。
+        let icon = min(IslandLayout.iconHeight, collapsed, 18)
         return IslandChrome(
             haloX: haloX,
             haloTop: haloTop,
             haloBottom: haloBottom,
             collapsedHeight: collapsed,
-            idleHeight: min(IslandLayout.idleHeight, collapsed)
+            idleHeight: min(IslandLayout.idleHeight, collapsed),
+            iconHeight: icon
         )
     }
 }
@@ -56,13 +62,14 @@ public enum IslandLayout {
     public static let idleHeight: CGFloat = 26
     public static let collapsedIdleWidth: CGFloat = 86
 
-    /// 默认图标态的胶囊高度与宽度；菜单栏模式下会进一步压到 collapsedHeight 内。
+    /// 默认图标态的高度；菜单栏模式下会进一步压到 collapsedHeight 内。
     public static let iconHeight: CGFloat = 32
-    public static let iconHorizontalExtra: CGFloat = 16
+    /// 图标态与应用图标中的药丸保持同一比例（380 × 120）。
+    public static let iconAspectRatio: CGFloat = 380.0 / 120.0
 
     public static func iconSize(chrome: IslandChrome) -> CGSize {
-        let height = min(iconHeight, chrome.collapsedHeight)
-        return CGSize(width: height + iconHorizontalExtra, height: height)
+        let height = chrome.iconHeight
+        return CGSize(width: (height * iconAspectRatio).rounded(), height: height)
     }
 
     public static let expandedWidth: CGFloat = 416

@@ -180,14 +180,17 @@ struct SubagentBadge: View {
 
 // MARK: - 图标态（默认）
 
-/// 默认态只显示一个状态图标，占用最小的屏幕空间；悬停后才展开为简易胶囊。
+/// 默认态只显示应用图标同款的状态药丸，占用最小的屏幕空间；悬停后才展开为简易胶囊。
 struct IconOnlyView: View {
     let snapshot: IslandSnapshot
     var height: CGFloat = IslandLayout.iconHeight
 
     var body: some View {
-        StatusGlyph(status: aggregateStatus, size: 16)
-            .frame(width: height + IslandLayout.iconHorizontalExtra, height: height)
+        BrandMarkView(status: aggregateStatus)
+            .frame(
+                width: (height * IslandLayout.iconAspectRatio).rounded(),
+                height: height
+            )
     }
 
     /// 多会话时按 等待 > 运行中 > 已完成 > 空闲 的优先级取聚合状态。
